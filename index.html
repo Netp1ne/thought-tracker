@@ -566,8 +566,8 @@
 
                 <button type="button" id="btn-load-template" class="w-full p-3 rounded-2xl bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-left flex items-center justify-between transition">
                     <div>
-                        <div class="text-xs font-semibold text-amber-300">🧩 Загрузить пример раскладки</div>
-                        <div class="text-[11px] text-slate-400">Показать, как распутать проект в задачи</div>
+                        <div class="text-xs font-semibold text-amber-300">✨ Начать с чистого истока</div>
+                        <div class="text-[11px] text-slate-400">Оставить одну стартовую точку «У всего есть начало»</div>
                     </div>
                 </button>
 
@@ -620,7 +620,7 @@
             } catch (e) {}
         }
 
-        const STORAGE_KEY = 'cyber_noir_thought_map_v1';
+        const STORAGE_KEY = 'thought_thread_state_v2';
 
         // Конфигурация визуальных стилей 4 типов карточек
         const NODE_META = {
@@ -682,66 +682,22 @@
         const minimapCanvas = document.getElementById('minimap-canvas');
 
         /**
-         * Стартовый пример: распутываем хаос вокруг запуска проекта
+         * Стартовое состояние: одна центральная точка отсчёта
          */
         function createStarterTemplate() {
-            const baseX = 1120;
-            const baseY = 1120;
             return {
                 nodes: [
                     {
-                        id: 'n-goal',
+                        id: 'n-origin',
                         type: 'goal',
-                        title: 'Запустить свой пет-проект без хаоса',
-                        note: 'Главная точка фокуса на ближайшие 2 недели. Не распыляться на лишние фичи.',
+                        title: 'У всего есть начало',
+                        note: 'Добавь первую мысль снизу и протяни от неё нить',
                         completed: false,
-                        x: baseX + 130,
-                        y: baseY
-                    },
-                    {
-                        id: 'n-blocker',
-                        type: 'blocker',
-                        title: 'Ступор: слишком много идей сразу',
-                        note: 'Постоянно переключаюсь между дизайном, бэкендом и новыми задумками.',
-                        completed: false,
-                        x: baseX - 30,
-                        y: baseY + 175
-                    },
-                    {
-                        id: 'n-task-1',
-                        type: 'task',
-                        title: 'Выписать все мысли на карту',
-                        note: 'Выгрузить всё из головы в одно место, чтобы освободить оперативку.',
-                        completed: true,
-                        x: baseX + 300,
-                        y: baseY + 170
-                    },
-                    {
-                        id: 'n-task-2',
-                        type: 'task',
-                        title: 'Выбрать 3 ключевые функции MVP',
-                        note: 'Оставить только то, без чего продукт вообще не работает.',
-                        completed: false,
-                        x: baseX + 145,
-                        y: baseY + 350
-                    },
-                    {
-                        id: 'n-idea',
-                        type: 'idea',
-                        title: 'Сделать тёмный минималистичный UI',
-                        note: 'Приятная атмосфера помогает возвращаться к работе каждый вечер.',
-                        completed: false,
-                        x: baseX + 430,
-                        y: baseY + 355
+                        x: 1382,
+                        y: 1420
                     }
                 ],
-                edges: [
-                    { id: 'e-1', from: 'n-goal', to: 'n-blocker', label: 'мешает' },
-                    { id: 'e-2', from: 'n-goal', to: 'n-task-1', label: 'шаг 1' },
-                    { id: 'e-3', from: 'n-blocker', to: 'n-task-2', label: 'решение' },
-                    { id: 'e-4', from: 'n-task-1', to: 'n-task-2', label: 'далее' },
-                    { id: 'e-5', from: 'n-task-2', to: 'n-idea', label: 'детали' }
-                ]
+                edges: []
             };
         }
 
@@ -1762,7 +1718,7 @@
         document.getElementById('btn-load-template').addEventListener('click', () => {
             menuModal.classList.add('hidden');
             menuModal.classList.remove('flex');
-            openConfirm('Загрузить пример?', 'Текущая карта будет заменена на стартовый шаблон распутывания проекта.', () => {
+            openConfirm('Начать с чистого истока?', 'Текущая карта будет заменена на одну стартовую карточку «У всего есть начало».', () => {
                 const tpl = createStarterTemplate();
                 state.nodes = tpl.nodes;
                 state.edges = tpl.edges;
@@ -1773,7 +1729,7 @@
                 if (state.activeView === 'list') renderListView();
                 centerOnNodes(true);
                 haptic('success');
-                showToast('Пример загружен');
+                showToast('Карта сброшена к началу');
             });
         });
 
