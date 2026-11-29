@@ -1,0 +1,1818 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Нить Мыслей — Карта задач и идей</title>
+    <!-- Официальный SDK Telegram Mini Apps -->
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Современная типографика: Inter и JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg-obsidian: #0b0d13;
+            --card-surface: rgba(18, 22, 33, 0.84);
+            --card-border: rgba(148, 163, 184, 0.14);
+            --accent-goal: #ff3b5c;
+            --accent-task: #38bdf8;
+            --accent-idea: #f59e0b;
+            --accent-blocker: #a855f7;
+            --accent-done: #10b981;
+        }
+
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: var(--bg-obsidian);
+            color: #f1f5f9;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            user-select: none;
+        }
+
+        /* Разрешаем выделение текста только внутри полей ввода */
+        input, textarea {
+            user-select: text;
+        }
+
+        .font-mono-code {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        /* Атмосферный фон с мягким неоновым свечением по краям */
+        #app-shell {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            background-color: var(--bg-obsidian);
+            background-image:
+                radial-gradient(circle at 18% 15%, rgba(255, 59, 92, 0.08) 0%, transparent 42%),
+                radial-gradient(circle at 84% 78%, rgba(56, 189, 248, 0.08) 0%, transparent 45%),
+                radial-gradient(circle at 50% 50%, rgba(15, 23, 42, 0.4) 0%, rgba(7, 9, 14, 0.95) 100%);
+        }
+
+        /* Область интерактивной карты */
+        #canvas-viewport {
+            position: absolute;
+            inset: 0;
+            overflow: hidden;
+            touch-action: none;
+            cursor: grab;
+        }
+
+        #canvas-viewport:active {
+            cursor: grabbing;
+        }
+
+        /* Трансформируемый холст (панорамирование + зум) */
+        #canvas-world {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 3000px;
+            height: 3000px;
+            transform-origin: 0 0;
+            will-change: transform;
+        }
+
+        /* Точечная матричная сетка в стиле детективного аналитического стола */
+        .dot-matrix-bg {
+            position: absolute;
+            inset: 0;
+            background-image: radial-gradient(rgba(148, 163, 184, 0.16) 1.25px, transparent 1.25px);
+            background-size: 28px 28px;
+            pointer-events: none;
+        }
+
+        /* SVG-слой для светящихся нитей связей */
+        #threads-svg {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 10;
+            overflow: visible;
+        }
+
+        .thread-hit {
+            fill: none;
+            stroke: transparent;
+            stroke-width: 24px;
+            cursor: pointer;
+            pointer-events: stroke;
+        }
+
+        .thread-glow {
+            fill: none;
+            stroke-width: 6px;
+            stroke-linecap: round;
+            opacity: 0.22;
+            pointer-events: none;
+            transition: opacity 0.25s ease;
+        }
+
+        .thread-core {
+            fill: none;
+            stroke-width: 2px;
+            stroke-linecap: round;
+            pointer-events: none;
+            transition: opacity 0.25s ease, stroke-width 0.2s ease;
+        }
+
+        /* Тонкий бегущий импульс вдоль нити */
+        .thread-pulse {
+            fill: none;
+            stroke-width: 2.2px;
+            stroke-linecap: round;
+            stroke-dasharray: 8 28;
+            animation: threadFlow 2.6s linear infinite;
+            pointer-events: none;
+            opacity: 0.85;
+        }
+
+        @keyframes threadFlow {
+            to {
+                stroke-dashoffset: -36;
+            }
+        }
+
+        .thread-group:hover .thread-core {
+            stroke-width: 3px;
+        }
+
+        .thread-group.dimmed {
+            opacity: 0.12;
+        }
+
+        /* Стеклянные карточки узлов */
+        .thought-node {
+            position: absolute;
+            width: 236px;
+            background: var(--card-surface);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid var(--card-border);
+            border-radius: 16px;
+            padding: 12px 13px;
+            box-shadow:
+                0 12px 32px -6px rgba(0, 0, 0, 0.72),
+                inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+            z-index: 20;
+            cursor: grab;
+            touch-action: none;
+            transition:
+                box-shadow 0.2s ease,
+                border-color 0.2s ease,
+                opacity 0.25s ease,
+                transform 0.15s ease;
+        }
+
+        .thought-node.dragging {
+            z-index: 60 !important;
+            cursor: grabbing;
+            box-shadow:
+                0 22px 44px -6px rgba(0, 0, 0, 0.88),
+                0 0 0 1px rgba(255, 255, 255, 0.18);
+        }
+
+        .thought-node.selected-node {
+            border-color: rgba(255, 255, 255, 0.38);
+            box-shadow:
+                0 16px 36px -4px rgba(0, 0, 0, 0.82),
+                0 0 22px -4px var(--node-glow, rgba(56, 189, 248, 0.35));
+            z-index: 35;
+        }
+
+        .thought-node.link-source {
+            border-color: #ff3b5c !important;
+            box-shadow:
+                0 0 0 2px rgba(255, 59, 92, 0.45),
+                0 0 28px rgba(255, 59, 92, 0.45);
+            z-index: 45;
+        }
+
+        .thought-node.dimmed {
+            opacity: 0.2;
+            filter: grayscale(0.45);
+        }
+
+        .thought-node.is-completed {
+            background: rgba(15, 23, 28, 0.72);
+            border-color: rgba(16, 185, 129, 0.24);
+        }
+
+        /* Узел-коннектор на карточке для протягивания нити */
+        .connector-port {
+            width: 22px;
+            height: 22px;
+            border-radius: 9999px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(30, 41, 59, 0.9);
+            border: 1px solid rgba(148, 163, 184, 0.28);
+            color: #cbd5e1;
+            transition: all 0.15s ease;
+            cursor: crosshair;
+        }
+
+        .connector-port:hover,
+        .connector-port:active {
+            transform: scale(1.16);
+            border-color: #ff3b5c;
+            color: #ff3b5c;
+            box-shadow: 0 0 12px rgba(255, 59, 92, 0.5);
+        }
+
+        /* Стили для стеклянных панелей интерфейса */
+        .glass-panel {
+            background: rgba(13, 17, 26, 0.84);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(148, 163, 184, 0.14);
+        }
+
+        /* Скроллбар для режима списка и модальных окон */
+        ::-webkit-scrollbar {
+            width: 4px;
+            height: 4px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.25);
+            border-radius: 9999px;
+        }
+
+        @keyframes popIn {
+            from { opacity: 0; transform: scale(0.94) translateY(6px); }
+            to { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        .animate-pop {
+            animation: popIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+    </style>
+</head>
+<body>
+    <div id="app-shell">
+
+        <!-- ==================== ВЕРХНЯЯ ПАНЕЛЬ НАВИГАЦИИ ==================== -->
+        <header class="fixed top-0 left-0 right-0 z-40 px-3 pt-2.5 pb-2 pointer-events-none">
+            <div class="max-w-2xl mx-auto flex items-center justify-between gap-2">
+                
+                <!-- Переключатель режимов: Карта / Список -->
+                <div class="pointer-events-auto glass-panel p-1 rounded-2xl flex items-center gap-1 shadow-xl">
+                    <button id="tab-canvas" class="px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 bg-slate-800 text-white shadow">
+                        <svg class="w-3.5 h-3.5 text-rose-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <circle cx="6" cy="6" r="2.5"></circle>
+                            <circle cx="18" cy="18" r="2.5"></circle>
+                            <circle cx="18" cy="6" r="2.5"></circle>
+                            <path stroke-linecap="round" d="M8.2 7.5L15.8 16.5M8.5 6H15.5"></path>
+                        </svg>
+                        <span>Карта</span>
+                    </button>
+                    <button id="tab-list" class="px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 text-slate-400 hover:text-slate-200">
+                        <svg class="w-3.5 h-3.5 text-sky-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                        </svg>
+                        <span>Список</span>
+                        <span id="tasks-badge" class="font-mono-code text-[10px] px-1.5 py-0.2 rounded-full bg-sky-500/20 text-sky-300">0/0</span>
+                    </button>
+                </div>
+
+                <!-- Правый блок: Режим фокуса на цепочке + меню сброса -->
+                <div class="pointer-events-auto flex items-center gap-1.5">
+                    <button id="btn-chain-focus" title="Подсвечивать только связанные мысли при выборе карточки"
+                        class="glass-panel px-2.5 py-2 rounded-2xl text-xs font-medium text-slate-300 hover:text-white active:scale-95 transition flex items-center gap-1.5 shadow-xl">
+                        <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
+                        </svg>
+                        <span class="hidden sm:inline">Фокус-цепь</span>
+                    </button>
+
+                    <button id="btn-menu-sheet" title="Управление доской"
+                        class="glass-panel p-2 rounded-2xl text-slate-300 hover:text-white active:scale-95 transition shadow-xl">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6h.01M12 12h.01M12 18h.01"></path>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Всплывающее системное уведомление (Toast) -->
+        <div id="toast-box" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 pointer-events-none w-max max-w-[90vw]"></div>
+
+        <!-- ==================== РЕЖИМ 1: ИНТЕРАКТИВНАЯ КАРТА ==================== -->
+        <main id="view-canvas" class="relative w-full h-full">
+            
+            <!-- Мини-карта навигации (справа сверху под шапкой) -->
+            <div id="minimap-container" class="fixed top-16 right-3 z-30 glass-panel rounded-xl p-1.5 shadow-lg hidden sm:block">
+                <canvas id="minimap-canvas" width="116" height="84" class="rounded-lg block bg-slate-950/80"></canvas>
+            </div>
+
+            <!-- Плавающие кнопки масштаба и центрирования (справа по центру/снизу) -->
+            <div class="fixed right-3 bottom-36 z-30 flex flex-col gap-1.5">
+                <button id="btn-zoom-in" title="Приблизить" class="glass-panel w-9 h-9 rounded-xl flex items-center justify-center text-slate-200 hover:text-white active:scale-95 transition shadow-lg font-mono-code text-base">+</button>
+                <button id="btn-zoom-out" title="Отдалить" class="glass-panel w-9 h-9 rounded-xl flex items-center justify-center text-slate-200 hover:text-white active:scale-95 transition shadow-lg font-mono-code text-base">−</button>
+                <button id="btn-recenter" title="Вернуться к карточкам" class="glass-panel w-9 h-9 rounded-xl flex items-center justify-center text-sky-400 hover:text-sky-300 active:scale-95 transition shadow-lg">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <circle cx="12" cy="12" r="3"></circle>
+                        <path stroke-linecap="round" d="M12 2v3m0 14v3M2 12h3m14 0h3"></path>
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Бесконечный холст -->
+            <div id="canvas-viewport">
+                <div id="canvas-world">
+                    <div class="dot-matrix-bg"></div>
+                    <!-- Слой светящихся нитей -->
+                    <svg id="threads-svg">
+                        <defs>
+                            <filter id="neon-blur" x="-20%" y="-20%" width="140%" height="140%">
+                                <feGaussianBlur stdDeviation="3" result="blur" />
+                                <feMerge>
+                                    <feMergeNode in="blur" />
+                                    <feMergeNode in="SourceGraphic" />
+                                </feMerge>
+                            </filter>
+                        </defs>
+                        <g id="threads-layer"></g>
+                        <!-- Временная нить при соединении -->
+                        <path id="draft-thread" fill="none" stroke="#ff3b5c" stroke-width="2.2" stroke-dasharray="6 4" opacity="0.9" d=""></path>
+                    </svg>
+                    <!-- Слой карточек -->
+                    <div id="nodes-layer"></div>
+                </div>
+            </div>
+
+            <!-- Всплывающее меню действий при нажатии на нить -->
+            <div id="thread-popover" class="fixed z-50 hidden glass-panel rounded-2xl p-1.5 shadow-2xl flex items-center gap-1 animate-pop">
+                <button id="btn-thread-label" class="px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-200 hover:bg-slate-800 transition flex items-center gap-1">
+                    <span>🏷 Подпись</span>
+                </button>
+                <div class="w-px h-4 bg-slate-700"></div>
+                <button id="btn-thread-delete" class="px-2.5 py-1.5 rounded-xl text-xs font-medium text-rose-400 hover:bg-rose-950/60 transition flex items-center gap-1">
+                    <span>✂️ Разорвать</span>
+                </button>
+            </div>
+        </main>
+
+        <!-- ==================== РЕЖИМ 2: ФОКУС-СПИСОК ==================== -->
+        <section id="view-list" class="hidden fixed inset-0 z-20 pt-16 pb-32 px-3 overflow-y-auto">
+            <div class="max-w-xl mx-auto space-y-4">
+                
+                <!-- Карточка прогресса -->
+                <div class="glass-panel rounded-2xl p-4 shadow-xl">
+                    <div class="flex items-center justify-between mb-2">
+                        <div>
+                            <h2 class="text-sm font-bold text-white">Фокус-трекер задач</h2>
+                            <p id="progress-subtitle" class="text-xs text-slate-400 mt-0.5">Разгрузи голову — двигайся по шагам</p>
+                        </div>
+                        <span id="progress-percent" class="font-mono-code text-lg font-bold text-emerald-400">0%</span>
+                    </div>
+                    <div class="w-full h-2 rounded-full bg-slate-800/90 overflow-hidden">
+                        <div id="progress-bar-fill" class="h-full rounded-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all duration-300" style="width: 0%"></div>
+                    </div>
+
+                    <!-- Фильтры списка -->
+                    <div class="flex items-center gap-1.5 mt-3 pt-3 border-t border-slate-800/80">
+                        <button data-filter="all" class="list-filter-btn px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-800 text-white transition">Все узлы</button>
+                        <button data-filter="active" class="list-filter-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition">Активные</button>
+                        <button data-filter="done" class="list-filter-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition">Готовые</button>
+                    </div>
+                </div>
+
+                <!-- Контейнер сгруппированных карточек -->
+                <div id="list-groups-container" class="space-y-3 pb-6"></div>
+            </div>
+        </section>
+
+        <!-- ==================== НИЖНЯЯ ПАНЕЛЬ: БЫСТРЫЙ СБРОС МЫСЛЕЙ ==================== -->
+        <footer class="fixed bottom-0 left-0 right-0 z-40 px-3 pb-3 pt-2 bg-gradient-to-t from-[#07090e] via-[#0b0d13]/95 to-transparent pointer-events-none">
+            <div class="max-w-xl mx-auto pointer-events-auto space-y-2">
+                
+                <!-- Быстрый выбор категории + кнопка режима связывания нитью -->
+                <div class="flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar">
+                    <div class="flex items-center gap-1" id="quick-type-pills">
+                        <button type="button" data-qtype="task" class="qtype-pill px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition flex items-center gap-1.5 bg-sky-500/20 border-sky-400/50 text-sky-200">
+                            <span class="w-2 h-2 rounded-full bg-sky-400"></span>Задача
+                        </button>
+                        <button type="button" data-qtype="idea" class="qtype-pill px-2.5 py-1 rounded-xl text-[11px] font-medium border border-slate-800 bg-slate-900/80 text-slate-400 transition flex items-center gap-1.5">
+                            <span class="w-2 h-2 rounded-full bg-amber-400"></span>Мысль
+                        </button>
+                        <button type="button" data-qtype="goal" class="qtype-pill px-2.5 py-1 rounded-xl text-[11px] font-medium border border-slate-800 bg-slate-900/80 text-slate-400 transition flex items-center gap-1.5">
+                            <span class="w-2 h-2 rounded-full bg-rose-500"></span>Цель
+                        </button>
+                        <button type="button" data-qtype="blocker" class="qtype-pill px-2.5 py-1 rounded-xl text-[11px] font-medium border border-slate-800 bg-slate-900/80 text-slate-400 transition flex items-center gap-1.5">
+                            <span class="w-2 h-2 rounded-full bg-purple-500"></span>Блокер
+                        </button>
+                    </div>
+
+                    <!-- Кнопка режима связывания нитью -->
+                    <button type="button" id="btn-link-mode" class="px-2.5 py-1 rounded-xl text-[11px] font-semibold border border-slate-700/80 bg-slate-900/90 text-slate-200 hover:border-rose-500/60 active:scale-95 transition flex items-center gap-1 shrink-0">
+                        <svg class="w-3.5 h-3.5 text-rose-500" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"></path>
+                        </svg>
+                        <span>Связать</span>
+                    </button>
+                </div>
+
+                <!-- Поле мгновенного сброса мысли (Brain-Dump Bar) -->
+                <form id="brain-dump-form" class="glass-panel rounded-2xl p-1.5 flex items-center gap-2 shadow-2xl border border-slate-700/60 focus-within:border-sky-400/60 transition">
+                    <input id="brain-dump-input" type="text" maxlength="90" autocomplete="off"
+                        placeholder="Выгрузить мысль или задачу на карту..."
+                        class="flex-1 bg-transparent px-2.5 py-1.5 text-sm text-white placeholder-slate-500 focus:outline-none">
+                    <button type="submit" aria-label="Добавить"
+                        class="px-3.5 py-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 active:scale-95 text-white text-xs font-semibold shadow-lg transition flex items-center gap-1 shrink-0">
+                        <span>На карту</span>
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"></path>
+                        </svg>
+                    </button>
+                </form>
+            </div>
+        </footer>
+
+        <!-- ==================== МОДАЛЬНОЕ ОКНО РЕДАКТИРОВАНИЯ КАРТОЧКИ ==================== -->
+        <div id="edit-modal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center p-3 bg-black/75 backdrop-blur-sm">
+            <div class="w-full max-w-md glass-panel border border-slate-700/80 rounded-3xl p-4 shadow-2xl animate-pop">
+                <div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-800">
+                    <h3 class="text-sm font-bold text-white">Детали узла</h3>
+                    <button type="button" id="btn-close-edit" class="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"></path>
+                        </svg>
+                    </button>
+                </div>
+
+                <form id="edit-node-form" class="space-y-3">
+                    <input type="hidden" id="edit-node-id">
+
+                    <!-- Категория -->
+                    <div>
+                        <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Тип карточки</label>
+                        <div class="grid grid-cols-2 gap-1.5">
+                            <label class="cursor-pointer">
+                                <input type="radio" name="editType" value="goal" class="peer sr-only">
+                                <div class="p-2 rounded-xl border border-slate-800 bg-slate-900/70 peer-checked:border-rose-500 peer-checked:bg-rose-500/15 text-xs font-medium flex items-center gap-2 transition">
+                                    <span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>Главная цель
+                                </div>
+                            </label>
+                            <label class="cursor-pointer">
+                                <input type="radio" name="editType" value="task" class="peer sr-only">
+                                <div class="p-2 rounded-xl border border-slate-800 bg-slate-900/70 peer-checked:border-sky-400 peer-checked:bg-sky-500/15 text-xs font-medium flex items-center gap-2 transition">
+                                    <span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>Задача
+                                </div>
+                            </label>
+                            <label class="cursor-pointer">
+                                <input type="radio" name="editType" value="idea" class="peer sr-only">
+                                <div class="p-2 rounded-xl border border-slate-800 bg-slate-900/70 peer-checked:border-amber-400 peer-checked:bg-amber-500/15 text-xs font-medium flex items-center gap-2 transition">
+                                    <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>Мысль / Идея
+                                </div>
+                            </label>
+                            <label class="cursor-pointer">
+                                <input type="radio" name="editType" value="blocker" class="peer sr-only">
+                                <div class="p-2 rounded-xl border border-slate-800 bg-slate-900/70 peer-checked:border-purple-500 peer-checked:bg-purple-500/15 text-xs font-medium flex items-center gap-2 transition">
+                                    <span class="w-2.5 h-2.5 rounded-full bg-purple-500"></span>Важно / Блокер
+                                </div>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Заголовок -->
+                    <div>
+                        <label for="edit-title" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Формулировка</label>
+                        <input type="text" id="edit-title" required maxlength="90"
+                            class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700/80 text-sm text-white focus:outline-none focus:border-sky-400">
+                    </div>
+
+                    <!-- Заметка / контекст -->
+                    <div>
+                        <label for="edit-note" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Контекст или заметка</label>
+                        <textarea id="edit-note" rows="3" maxlength="280" placeholder="Дополнительные детали, ссылки или критерий готовности..."
+                            class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700/80 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-sky-400 resize-none"></textarea>
+                    </div>
+
+                    <!-- Статус выполнения (для задач) -->
+                    <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-900/70 border border-slate-800 cursor-pointer">
+                        <input type="checkbox" id="edit-completed" class="w-4 h-4 rounded accent-emerald-500">
+                        <span class="text-xs font-medium text-slate-200">Отметить как выполненное</span>
+                    </label>
+
+                    <div class="pt-2 flex items-center gap-2">
+                        <button type="button" id="btn-delete-node" class="px-3.5 py-2.5 rounded-xl bg-rose-950/70 hover:bg-rose-900/80 border border-rose-800/60 text-rose-300 text-xs font-semibold transition">
+                            Удалить
+                        </button>
+                        <button type="submit" class="flex-1 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold shadow-lg transition">
+                            Сохранить изменения
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- ==================== МОДАЛЬНОЕ ОКНО ПОДПИСИ НИТИ ==================== -->
+        <div id="label-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+            <div class="w-full max-w-xs glass-panel border border-slate-700/80 rounded-2xl p-4 shadow-2xl animate-pop">
+                <h3 class="text-sm font-bold text-white mb-1">Подпись связи</h3>
+                <p class="text-[11px] text-slate-400 mb-3">Коротко обозначь, как эти мысли связаны</p>
+                <input type="text" id="thread-label-input" maxlength="24" placeholder="Например: шаг 1, причина, блокер..."
+                    class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white mb-2.5 focus:outline-none focus:border-rose-500">
+                <div class="flex flex-wrap gap-1 mb-3">
+                    <button type="button" class="preset-label-btn px-2 py-1 rounded-lg bg-slate-800 text-[11px] text-slate-300 hover:text-white">шаг 1</button>
+                    <button type="button" class="preset-label-btn px-2 py-1 rounded-lg bg-slate-800 text-[11px] text-slate-300 hover:text-white">зависит от</button>
+                    <button type="button" class="preset-label-btn px-2 py-1 rounded-lg bg-slate-800 text-[11px] text-slate-300 hover:text-white">причина</button>
+                    <button type="button" class="preset-label-btn px-2 py-1 rounded-lg bg-slate-800 text-[11px] text-slate-300 hover:text-white">решение</button>
+                    <button type="button" class="preset-label-btn px-2 py-1 rounded-lg bg-slate-800 text-[11px] text-slate-400 hover:text-white" data-clear="1">убрать</button>
+                </div>
+                <div class="flex gap-2">
+                    <button type="button" id="btn-cancel-label" class="flex-1 py-2 rounded-xl bg-slate-800 text-xs font-medium text-slate-300">Отмена</button>
+                    <button type="button" id="btn-save-label" class="flex-1 py-2 rounded-xl bg-rose-600 text-xs font-semibold text-white">Готово</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ==================== МОДАЛЬНОЕ ОКНО УПРАВЛЕНИЯ ДОСКОЙ ==================== -->
+        <div id="menu-modal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center p-3 bg-black/75 backdrop-blur-sm">
+            <div class="w-full max-w-sm glass-panel border border-slate-700/80 rounded-3xl p-4 shadow-2xl animate-pop space-y-2.5">
+                <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+                    <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Управление картой</span>
+                    <button type="button" id="btn-close-menu" class="p-1 rounded-lg text-slate-400 hover:text-white">✕</button>
+                </div>
+
+                <button type="button" id="btn-auto-layout" class="w-full p-3 rounded-2xl bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-left flex items-center justify-between transition">
+                    <div>
+                        <div class="text-xs font-semibold text-white">✨ Упорядочить карточки</div>
+                        <div class="text-[11px] text-slate-400">Аккуратно выстроить узлы по уровням</div>
+                    </div>
+                </button>
+
+                <button type="button" id="btn-load-template" class="w-full p-3 rounded-2xl bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-left flex items-center justify-between transition">
+                    <div>
+                        <div class="text-xs font-semibold text-amber-300">🧩 Загрузить пример раскладки</div>
+                        <div class="text-[11px] text-slate-400">Показать, как распутать проект в задачи</div>
+                    </div>
+                </button>
+
+                <button type="button" id="btn-clear-all" class="w-full p-3 rounded-2xl bg-rose-950/40 hover:bg-rose-950/70 border border-rose-900/50 text-left flex items-center justify-between transition">
+                    <div>
+                        <div class="text-xs font-semibold text-rose-400">🗑 Очистить лист полностью</div>
+                        <div class="text-[11px] text-rose-300/70">Начать с пустого пространства</div>
+                    </div>
+                </button>
+            </div>
+        </div>
+
+        <!-- ==================== КАСТОМНОЕ ОКНО ПОДТВЕРЖДЕНИЯ ==================== -->
+        <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+            <div class="w-full max-w-xs glass-panel border border-slate-700 rounded-2xl p-4 shadow-2xl animate-pop">
+                <h4 id="confirm-title" class="text-sm font-bold text-white mb-1">Подтверждение</h4>
+                <p id="confirm-desc" class="text-xs text-slate-400 mb-4 leading-relaxed">Продолжить?</p>
+                <div class="flex gap-2">
+                    <button type="button" id="btn-confirm-cancel" class="flex-1 py-2 rounded-xl bg-slate-800 text-xs font-medium text-slate-300">Отмена</button>
+                    <button type="button" id="btn-confirm-ok" class="flex-1 py-2 rounded-xl bg-rose-600 text-xs font-semibold text-white">Да</button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        /**
+         * Инициализация Telegram WebApp SDK
+         */
+        const tg = window.Telegram?.WebApp;
+        if (tg) {
+            tg.ready();
+            tg.expand();
+            try {
+                tg.setHeaderColor('#0b0d13');
+                tg.setBackgroundColor('#0b0d13');
+            } catch (e) {}
+        }
+
+        function haptic(style = 'light') {
+            try {
+                if (!tg?.HapticFeedback) return;
+                if (style === 'selection') tg.HapticFeedback.selectionChanged();
+                else if (style === 'success' || style === 'warning' || style === 'error') {
+                    tg.HapticFeedback.notificationOccurred(style);
+                } else {
+                    tg.HapticFeedback.impactOccurred(style);
+                }
+            } catch (e) {}
+        }
+
+        const STORAGE_KEY = 'cyber_noir_thought_map_v1';
+
+        // Конфигурация визуальных стилей 4 типов карточек
+        const NODE_META = {
+            goal: {
+                label: 'Главная цель',
+                color: '#ff3b5c',
+                glow: 'rgba(255, 59, 92, 0.35)',
+                badgeBg: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+                dotBg: 'bg-rose-500'
+            },
+            task: {
+                label: 'Задача',
+                color: '#38bdf8',
+                glow: 'rgba(56, 189, 248, 0.32)',
+                badgeBg: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+                dotBg: 'bg-sky-400'
+            },
+            idea: {
+                label: 'Мысль / Идея',
+                color: '#f59e0b',
+                glow: 'rgba(245, 158, 11, 0.32)',
+                badgeBg: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+                dotBg: 'bg-amber-400'
+            },
+            blocker: {
+                label: 'Важно / Блокер',
+                color: '#a855f7',
+                glow: 'rgba(168, 85, 247, 0.34)',
+                badgeBg: 'bg-purple-500/15 text-purple-300 border-purple-500/30',
+                dotBg: 'bg-purple-500'
+            }
+        };
+
+        // Состояние приложения
+        let state = {
+            nodes: [],
+            edges: [],
+            pan: { x: 0, y: 0 },
+            zoom: 1,
+            activeView: 'canvas',       // 'canvas' | 'list'
+            listFilter: 'all',          // 'all' | 'active' | 'done'
+            quickType: 'task',          // выбранный тип в нижней строке быстрого ввода
+            linkMode: false,            // режим протягивания нити
+            linkSourceId: null,         // ID начальной карточки при связывании
+            chainFocusMode: false,      // подсветка только связанной цепочки
+            selectedNodeId: null,       // выбранная карточка для фокуса
+            activeThreadId: null        // выбранная нить для поповера
+        };
+
+        // DOM-ссылки
+        const viewCanvas = document.getElementById('view-canvas');
+        const viewList = document.getElementById('view-list');
+        const viewportEl = document.getElementById('canvas-viewport');
+        const worldEl = document.getElementById('canvas-world');
+        const nodesLayer = document.getElementById('nodes-layer');
+        const threadsLayer = document.getElementById('threads-layer');
+        const draftThread = document.getElementById('draft-thread');
+        const threadPopover = document.getElementById('thread-popover');
+        const minimapCanvas = document.getElementById('minimap-canvas');
+
+        /**
+         * Стартовый пример: распутываем хаос вокруг запуска проекта
+         */
+        function createStarterTemplate() {
+            const baseX = 1120;
+            const baseY = 1120;
+            return {
+                nodes: [
+                    {
+                        id: 'n-goal',
+                        type: 'goal',
+                        title: 'Запустить свой пет-проект без хаоса',
+                        note: 'Главная точка фокуса на ближайшие 2 недели. Не распыляться на лишние фичи.',
+                        completed: false,
+                        x: baseX + 130,
+                        y: baseY
+                    },
+                    {
+                        id: 'n-blocker',
+                        type: 'blocker',
+                        title: 'Ступор: слишком много идей сразу',
+                        note: 'Постоянно переключаюсь между дизайном, бэкендом и новыми задумками.',
+                        completed: false,
+                        x: baseX - 30,
+                        y: baseY + 175
+                    },
+                    {
+                        id: 'n-task-1',
+                        type: 'task',
+                        title: 'Выписать все мысли на карту',
+                        note: 'Выгрузить всё из головы в одно место, чтобы освободить оперативку.',
+                        completed: true,
+                        x: baseX + 300,
+                        y: baseY + 170
+                    },
+                    {
+                        id: 'n-task-2',
+                        type: 'task',
+                        title: 'Выбрать 3 ключевые функции MVP',
+                        note: 'Оставить только то, без чего продукт вообще не работает.',
+                        completed: false,
+                        x: baseX + 145,
+                        y: baseY + 350
+                    },
+                    {
+                        id: 'n-idea',
+                        type: 'idea',
+                        title: 'Сделать тёмный минималистичный UI',
+                        note: 'Приятная атмосфера помогает возвращаться к работе каждый вечер.',
+                        completed: false,
+                        x: baseX + 430,
+                        y: baseY + 355
+                    }
+                ],
+                edges: [
+                    { id: 'e-1', from: 'n-goal', to: 'n-blocker', label: 'мешает' },
+                    { id: 'e-2', from: 'n-goal', to: 'n-task-1', label: 'шаг 1' },
+                    { id: 'e-3', from: 'n-blocker', to: 'n-task-2', label: 'решение' },
+                    { id: 'e-4', from: 'n-task-1', to: 'n-task-2', label: 'далее' },
+                    { id: 'e-5', from: 'n-task-2', to: 'n-idea', label: 'детали' }
+                ]
+            };
+        }
+
+        /**
+         * Загрузка и сохранение в localStorage
+         */
+        function loadState() {
+            try {
+                const saved = localStorage.getItem(STORAGE_KEY);
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    if (Array.isArray(parsed.nodes) && Array.isArray(parsed.edges)) {
+                        state.nodes = parsed.nodes;
+                        state.edges = parsed.edges;
+                        if (parsed.pan) state.pan = parsed.pan;
+                        if (typeof parsed.zoom === 'number') state.zoom = parsed.zoom;
+                        return;
+                    }
+                }
+            } catch (e) {
+                console.error('Ошибка чтения localStorage:', e);
+            }
+            const tpl = createStarterTemplate();
+            state.nodes = tpl.nodes;
+            state.edges = tpl.edges;
+            centerOnNodes(false);
+            saveState();
+        }
+
+        function saveState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify({
+                    nodes: state.nodes,
+                    edges: state.edges,
+                    pan: state.pan,
+                    zoom: state.zoom
+                }));
+            } catch (e) {}
+            updateTaskStats();
+            drawMinimap();
+        }
+
+        /**
+         * Уведомление-подсказка (Toast)
+         */
+        let toastTimer = null;
+        function showToast(text, tone = 'neutral') {
+            const box = document.getElementById('toast-box');
+            const borderTone = tone === 'accent'
+                ? 'border-rose-500/60 text-rose-100 bg-rose-950/90'
+                : tone === 'success'
+                ? 'border-emerald-500/60 text-emerald-100 bg-emerald-950/90'
+                : 'border-slate-700/80 text-slate-100 bg-slate-900/90';
+
+            box.innerHTML = `
+                <div class="animate-pop px-3.5 py-1.5 rounded-full border ${borderTone} text-xs font-medium shadow-xl backdrop-blur-md">
+                    ${text}
+                </div>
+            `;
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => { box.innerHTML = ''; }, 2400);
+        }
+
+        /**
+         * Применение панорамирования и масштаба к холсту
+         */
+        function applyTransform() {
+            worldEl.style.transform = `translate3d(${state.pan.x}px, ${state.pan.y}px, 0) scale(${state.zoom})`;
+            drawMinimap();
+        }
+
+        /**
+         * Центрирование камеры на центре масс всех карточек
+         */
+        function centerOnNodes(animate = true) {
+            if (state.nodes.length === 0) {
+                state.zoom = 1;
+                state.pan = {
+                    x: -(1500 - window.innerWidth / 2),
+                    y: -(1500 - window.innerHeight / 2)
+                };
+            } else {
+                let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+                state.nodes.forEach(n => {
+                    minX = Math.min(minX, n.x);
+                    minY = Math.min(minY, n.y);
+                    maxX = Math.max(maxX, n.x + 236);
+                    maxY = Math.max(maxY, n.y + 120);
+                });
+                const centerX = (minX + maxX) / 2;
+                const centerY = (minY + maxY) / 2;
+                state.pan.x = window.innerWidth / 2 - centerX * state.zoom;
+                state.pan.y = (window.innerHeight - 60) / 2 - centerY * state.zoom;
+            }
+            if (animate) {
+                worldEl.style.transition = 'transform 0.28s cubic-bezier(0.16, 1, 0.3, 1)';
+                applyTransform();
+                setTimeout(() => { worldEl.style.transition = ''; }, 300);
+            } else {
+                applyTransform();
+            }
+        }
+
+        /**
+         * Расчёт связанных узлов для режима «Фокус-цепь»
+         */
+        function getConnectedSet(nodeId) {
+            const set = new Set([nodeId]);
+            state.edges.forEach(e => {
+                if (e.from === nodeId) set.add(e.to);
+                if (e.to === nodeId) set.add(e.from);
+            });
+            return set;
+        }
+
+        /**
+         * Построение плавной кривой Безье между центрами двух карточек
+         */
+        function getNodeAnchor(node) {
+            return {
+                x: node.x + 118,
+                y: node.y + 52
+            };
+        }
+
+        function computeBezierPath(p1, p2) {
+            const dx = p2.x - p1.x;
+            const dy = p2.y - p1.y;
+            const dist = Math.hypot(dx, dy);
+            const curve = Math.min(90, Math.max(28, dist * 0.22));
+            // Небольшой естественный прогиб дуги
+            const cx = (p1.x + p2.x) / 2;
+            const cy = (p1.y + p2.y) / 2 + (Math.abs(dx) > Math.abs(dy) ? curve * 0.45 : 0);
+            const midX = (p1.x + p2.x) / 2;
+            const midY = (p1.y + p2.y) / 2 + (Math.abs(dx) > Math.abs(dy) ? curve * 0.22 : 0);
+            return {
+                d: `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`,
+                midX,
+                midY
+            };
+        }
+
+        /**
+         * Отрисовка всех светящихся нитей на SVG-слое
+         */
+        function renderThreads() {
+            threadsLayer.innerHTML = '';
+
+            const focusSet = (state.chainFocusMode && state.selectedNodeId)
+                ? getConnectedSet(state.selectedNodeId)
+                : null;
+
+            state.edges.forEach(edge => {
+                const fromNode = state.nodes.find(n => n.id === edge.from);
+                const toNode = state.nodes.find(n => n.id === edge.to);
+                if (!fromNode || !toNode) return;
+
+                const meta = NODE_META[fromNode.type] || NODE_META.goal;
+                const strokeColor = meta.color;
+
+                const p1 = getNodeAnchor(fromNode);
+                const p2 = getNodeAnchor(toNode);
+                const { d, midX, midY } = computeBezierPath(p1, p2);
+
+                const isHighlighted = !focusSet || (edge.from === state.selectedNodeId || edge.to === state.selectedNodeId);
+
+                const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+                g.setAttribute('class', `thread-group ${isHighlighted ? '' : 'dimmed'}`);
+
+                // Невидимая широкая область нажатия
+                const hit = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                hit.setAttribute('class', 'thread-hit');
+                hit.setAttribute('d', d);
+
+                // Внешнее свечение нити
+                const glow = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                glow.setAttribute('class', 'thread-glow');
+                glow.setAttribute('stroke', strokeColor);
+                glow.setAttribute('d', d);
+
+                // Основная линия нити
+                const core = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                core.setAttribute('class', 'thread-core');
+                core.setAttribute('stroke', strokeColor);
+                core.setAttribute('d', d);
+
+                // Анимированный импульс
+                const pulse = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                pulse.setAttribute('class', 'thread-pulse');
+                pulse.setAttribute('stroke', '#ffffff');
+                pulse.setAttribute('d', d);
+
+                g.appendChild(hit);
+                g.appendChild(glow);
+                g.appendChild(core);
+                g.appendChild(pulse);
+
+                // Если у нити есть короткая текстовая метка — рисуем компактную капсулу в центре дуги
+                if (edge.label) {
+                    const fo = document.createElementNS('http://www.w3.org/2000/svg', 'foreignObject');
+                    fo.setAttribute('x', midX - 55);
+                    fo.setAttribute('y', midY - 12);
+                    fo.setAttribute('width', '110');
+                    fo.setAttribute('height', '24');
+                    fo.style.pointerEvents = 'none';
+                    fo.innerHTML = `
+                        <div xmlns="http://www.w3.org/1999/xhtml" class="w-full h-full flex items-center justify-center">
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-mono-code font-medium bg-[#0f131e]/95 border border-slate-700/80 text-slate-200 shadow truncate max-w-[104px]">
+                                ${escapeHtml(edge.label)}
+                            </span>
+                        </div>
+                    `;
+                    g.appendChild(fo);
+                }
+
+                // Нажатие на нить открывает меню подписи/разрыва
+                const onThreadTap = (e) => {
+                    e.stopPropagation();
+                    const clientX = e.clientX || (e.changedTouches && e.changedTouches[0]?.clientX) || window.innerWidth / 2;
+                    const clientY = e.clientY || (e.changedTouches && e.changedTouches[0]?.clientY) || window.innerHeight / 2;
+                    openThreadPopover(edge.id, clientX, clientY);
+                    haptic('selection');
+                };
+
+                hit.addEventListener('click', onThreadTap);
+                threadsLayer.appendChild(g);
+            });
+        }
+
+        /**
+         * Отрисовка всех карточек на карте
+         */
+        function renderNodes() {
+            nodesLayer.innerHTML = '';
+
+            const focusSet = (state.chainFocusMode && state.selectedNodeId)
+                ? getConnectedSet(state.selectedNodeId)
+                : null;
+
+            state.nodes.forEach(node => {
+                const meta = NODE_META[node.type] || NODE_META.task;
+                const isSelected = state.selectedNodeId === node.id;
+                const isLinkSource = state.linkSourceId === node.id;
+                const isDimmed = focusSet && !focusSet.has(node.id);
+
+                const el = document.createElement('div');
+                el.className = [
+                    'thought-node',
+                    isSelected ? 'selected-node' : '',
+                    isLinkSource ? 'link-source' : '',
+                    isDimmed ? 'dimmed' : '',
+                    node.completed ? 'is-completed' : ''
+                ].join(' ');
+
+                el.style.left = `${node.x}px`;
+                el.style.top = `${node.y}px`;
+                el.style.setProperty('--node-glow', meta.glow);
+                el.style.borderLeft = `3px solid ${node.completed ? '#10b981' : meta.color}`;
+
+                // Чекбокс выполнения (показываем для задач или если уже отмечено)
+                const showCheckbox = node.type === 'task' || node.completed;
+                const checkboxHtml = showCheckbox ? `
+                    <button type="button" class="btn-toggle-check w-5 h-5 rounded-lg border flex items-center justify-center shrink-0 transition ${
+                        node.completed
+                            ? 'bg-emerald-500 border-emerald-400 text-slate-950'
+                            : 'border-slate-600 hover:border-sky-400 bg-slate-900/60 text-transparent'
+                    }" title="Отметить выполнение">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path>
+                        </svg>
+                    </button>
+                ` : '';
+
+                el.innerHTML = `
+                    <div class="flex items-center justify-between gap-1.5 mb-2">
+                        <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold border ${meta.badgeBg} flex items-center gap-1.5">
+                            <span class="w-1.5 h-1.5 rounded-full ${meta.dotBg}"></span>
+                            ${meta.label}
+                        </span>
+
+                        <div class="flex items-center gap-1">
+                            <button type="button" class="btn-node-edit p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/80 transition" title="Редактировать">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path>
+                                </svg>
+                            </button>
+                            <button type="button" class="connector-port btn-node-link" title="Связать нитью с другой карточкой">
+                                <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"></path>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="flex items-start gap-2">
+                        ${checkboxHtml}
+                        <div class="min-w-0 flex-1">
+                            <h3 class="text-[13px] font-semibold leading-snug break-words ${
+                                node.completed ? 'line-through text-slate-400' : 'text-slate-100'
+                            }">${escapeHtml(node.title)}</h3>
+                            ${node.note ? `<p class="text-[11px] text-slate-400 leading-relaxed mt-1 break-words">${escapeHtml(node.note)}</p>` : ''}
+                        </div>
+                    </div>
+                `;
+
+                // Обработчики внутренних кнопок карточки
+                const checkBtn = el.querySelector('.btn-toggle-check');
+                if (checkBtn) {
+                    checkBtn.addEventListener('pointerdown', e => e.stopPropagation());
+                    checkBtn.addEventListener('click', e => {
+                        e.stopPropagation();
+                        toggleNodeComplete(node.id);
+                    });
+                }
+
+                const editBtn = el.querySelector('.btn-node-edit');
+                editBtn.addEventListener('pointerdown', e => e.stopPropagation());
+                editBtn.addEventListener('click', e => {
+                    e.stopPropagation();
+                    openEditModal(node.id);
+                });
+
+                const linkBtn = el.querySelector('.btn-node-link');
+                linkBtn.addEventListener('pointerdown', e => e.stopPropagation());
+                linkBtn.addEventListener('click', e => {
+                    e.stopPropagation();
+                    handleLinkClick(node.id);
+                });
+
+                // Перетаскивание и выбор карточки
+                attachNodeGestures(el, node);
+                nodesLayer.appendChild(el);
+            });
+
+            drawMinimap();
+        }
+
+        /**
+         * Жесты карточки: перетаскивание (с учётом зума), выбор для фокус-цепи и двойной тап для редактирования
+         */
+        function attachNodeGestures(el, node) {
+            let dragging = false;
+            let moved = false;
+            let startX = 0, startY = 0;
+            let origX = 0, origY = 0;
+            let lastTapTime = 0;
+
+            el.addEventListener('pointerdown', e => {
+                if (e.target.closest('button')) return;
+                e.stopPropagation();
+                hideThreadPopover();
+
+                // Если активен режим связывания — клик по карточке соединяет нить
+                if (state.linkMode) {
+                    handleLinkClick(node.id);
+                    return;
+                }
+
+                dragging = true;
+                moved = false;
+                startX = e.clientX;
+                startY = e.clientY;
+                origX = node.x;
+                origY = node.y;
+
+                el.setPointerCapture(e.pointerId);
+                el.classList.add('dragging');
+            });
+
+            el.addEventListener('pointermove', e => {
+                if (!dragging) return;
+                const dx = (e.clientX - startX) / state.zoom;
+                const dy = (e.clientY - startY) / state.zoom;
+
+                if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+                    moved = true;
+                }
+
+                node.x = Math.max(40, Math.min(2720, origX + dx));
+                node.y = Math.max(40, Math.min(2820, origY + dy));
+
+                el.style.left = `${node.x}px`;
+                el.style.top = `${node.y}px`;
+                renderThreads();
+            });
+
+            const finishGesture = e => {
+                if (!dragging) return;
+                dragging = false;
+                el.classList.remove('dragging');
+                try { el.releasePointerCapture(e.pointerId); } catch (err) {}
+
+                if (moved) {
+                    saveState();
+                } else {
+                    // Обработка одиночного и двойного нажатия без сдвига
+                    const now = Date.now();
+                    if (now - lastTapTime < 280) {
+                        openEditModal(node.id);
+                    } else {
+                        state.selectedNodeId = (state.selectedNodeId === node.id) ? null : node.id;
+                        haptic('selection');
+                        renderNodes();
+                        renderThreads();
+                    }
+                    lastTapTime = now;
+                }
+            };
+
+            el.addEventListener('pointerup', finishGesture);
+            el.addEventListener('pointercancel', finishGesture);
+        }
+
+        /**
+         * Панорамирование холста свайпом по пустому фону
+         */
+        function setupCanvasPanning() {
+            let panning = false;
+            let panMoved = false;
+            let startX = 0, startY = 0;
+            let origPanX = 0, origPanY = 0;
+
+            viewportEl.addEventListener('pointerdown', e => {
+                if (e.target.closest('.thought-node')) return;
+                hideThreadPopover();
+                panning = true;
+                panMoved = false;
+                startX = e.clientX;
+                startY = e.clientY;
+                origPanX = state.pan.x;
+                origPanY = state.pan.y;
+            });
+
+            viewportEl.addEventListener('pointermove', e => {
+                // Если тянем нить от выбранного узла — обновляем пунктирную линию
+                if (state.linkMode && state.linkSourceId) {
+                    const src = state.nodes.find(n => n.id === state.linkSourceId);
+                    if (src) {
+                        const p1 = getNodeAnchor(src);
+                        const p2 = {
+                            x: (e.clientX - state.pan.x) / state.zoom,
+                            y: (e.clientY - state.pan.y) / state.zoom
+                        };
+                        draftThread.setAttribute('d', computeBezierPath(p1, p2).d);
+                    }
+                }
+
+                if (!panning) return;
+                const dx = e.clientX - startX;
+                const dy = e.clientY - startY;
+                if (Math.abs(dx) > 3 || Math.abs(dy) > 3) panMoved = true;
+
+                state.pan.x = origPanX + dx;
+                state.pan.y = origPanY + dy;
+                applyTransform();
+            });
+
+            const stopPan = () => {
+                if (!panning) return;
+                panning = false;
+                if (panMoved) {
+                    saveState();
+                } else if (state.selectedNodeId) {
+                    // Тап по пустому месту снимает выделение фокус-цепи
+                    state.selectedNodeId = null;
+                    renderNodes();
+                    renderThreads();
+                }
+            };
+
+            viewportEl.addEventListener('pointerup', stopPan);
+            viewportEl.addEventListener('pointercancel', stopPan);
+
+            // Поддержка колёсика мыши для зума на десктопе
+            viewportEl.addEventListener('wheel', e => {
+                e.preventDefault();
+                const delta = e.deltaY < 0 ? 0.1 : -0.1;
+                changeZoom(delta, e.clientX, e.clientY);
+            }, { passive: false });
+        }
+
+        /**
+         * Изменение масштаба (Zoom) относительно центра экрана или курсора
+         */
+        function changeZoom(delta, pivotX = window.innerWidth / 2, pivotY = window.innerHeight / 2) {
+            const oldZoom = state.zoom;
+            const newZoom = Math.max(0.55, Math.min(1.5, Number((oldZoom + delta).toFixed(2))));
+            if (newZoom === oldZoom) return;
+
+            const worldX = (pivotX - state.pan.x) / oldZoom;
+            const worldY = (pivotY - state.pan.y) / oldZoom;
+
+            state.zoom = newZoom;
+            state.pan.x = pivotX - worldX * newZoom;
+            state.pan.y = pivotY - worldY * newZoom;
+            applyTransform();
+            saveState();
+        }
+
+        /**
+         * Логика связывания карточек нитью
+         */
+        function setLinkMode(enabled, silent = false) {
+            state.linkMode = enabled;
+            const btn = document.getElementById('btn-link-mode');
+            if (enabled) {
+                btn.classList.add('bg-rose-600', 'border-rose-400', 'text-white');
+                btn.classList.remove('bg-slate-900/90', 'border-slate-700/80', 'text-slate-200');
+                if (!silent) showToast('Выбери первую карточку для нити', 'accent');
+            } else {
+                state.linkSourceId = null;
+                draftThread.setAttribute('d', '');
+                btn.classList.remove('bg-rose-600', 'border-rose-400', 'text-white');
+                btn.classList.add('bg-slate-900/90', 'border-slate-700/80', 'text-slate-200');
+            }
+            renderNodes();
+        }
+
+        function handleLinkClick(nodeId) {
+            haptic('selection');
+            if (!state.linkSourceId) {
+                state.linkSourceId = nodeId;
+                if (!state.linkMode) setLinkMode(true, true);
+                renderNodes();
+                showToast('Теперь нажми на вторую карточку', 'accent');
+                return;
+            }
+
+            if (state.linkSourceId === nodeId) {
+                state.linkSourceId = null;
+                draftThread.setAttribute('d', '');
+                renderNodes();
+                return;
+            }
+
+            // Проверяем дубликат связи
+            const exists = state.edges.some(e =>
+                (e.from === state.linkSourceId && e.to === nodeId) ||
+                (e.from === nodeId && e.to === state.linkSourceId)
+            );
+
+            if (exists) {
+                showToast('Эти мысли уже связаны');
+            } else {
+                state.edges.push({
+                    id: 'e-' + Date.now(),
+                    from: state.linkSourceId,
+                    to: nodeId,
+                    label: ''
+                });
+                saveState();
+                renderThreads();
+                haptic('success');
+                showToast('Нить проведена', 'accent');
+            }
+
+            setLinkMode(false, true);
+        }
+
+        /**
+         * Поповер действий над нитью (подписать или разорвать)
+         */
+        function openThreadPopover(edgeId, x, y) {
+            state.activeThreadId = edgeId;
+            const left = Math.max(12, Math.min(window.innerWidth - 190, x - 90));
+            const top = Math.max(64, Math.min(window.innerHeight - 150, y - 48));
+            threadPopover.style.left = `${left}px`;
+            threadPopover.style.top = `${top}px`;
+            threadPopover.classList.remove('hidden');
+        }
+
+        function hideThreadPopover() {
+            threadPopover.classList.add('hidden');
+            state.activeThreadId = null;
+        }
+
+        document.getElementById('btn-thread-delete').addEventListener('click', () => {
+            if (!state.activeThreadId) return;
+            state.edges = state.edges.filter(e => e.id !== state.activeThreadId);
+            hideThreadPopover();
+            saveState();
+            renderThreads();
+            haptic('warning');
+            showToast('Связь удалена');
+        });
+
+        // Модалка редактирования подписи нити
+        const labelModal = document.getElementById('label-modal');
+        const labelInput = document.getElementById('thread-label-input');
+        let editingEdgeId = null;
+
+        document.getElementById('btn-thread-label').addEventListener('click', () => {
+            if (!state.activeThreadId) return;
+            editingEdgeId = state.activeThreadId;
+            const edge = state.edges.find(e => e.id === editingEdgeId);
+            labelInput.value = edge?.label || '';
+            hideThreadPopover();
+            labelModal.classList.remove('hidden');
+            labelModal.classList.add('flex');
+            setTimeout(() => labelInput.focus(), 50);
+        });
+
+        document.querySelectorAll('.preset-label-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                labelInput.value = btn.dataset.clear ? '' : btn.textContent.trim();
+                haptic('selection');
+            });
+        });
+
+        document.getElementById('btn-cancel-label').addEventListener('click', () => {
+            labelModal.classList.add('hidden');
+            labelModal.classList.remove('flex');
+        });
+
+        document.getElementById('btn-save-label').addEventListener('click', () => {
+            const edge = state.edges.find(e => e.id === editingEdgeId);
+            if (edge) {
+                edge.label = labelInput.value.trim();
+                saveState();
+                renderThreads();
+                haptic('success');
+            }
+            labelModal.classList.add('hidden');
+            labelModal.classList.remove('flex');
+        });
+
+        /**
+         * Быстрый сброс мыслей (Brain-Dump) из нижней строки
+         */
+        document.querySelectorAll('.qtype-pill').forEach(pill => {
+            pill.addEventListener('click', () => {
+                state.quickType = pill.dataset.qtype;
+                document.querySelectorAll('.qtype-pill').forEach(p => {
+                    p.className = 'qtype-pill px-2.5 py-1 rounded-xl text-[11px] font-medium border border-slate-800 bg-slate-900/80 text-slate-400 transition flex items-center gap-1.5';
+                });
+                const activeStyles = {
+                    task: 'bg-sky-500/20 border-sky-400/50 text-sky-200 font-semibold',
+                    idea: 'bg-amber-500/20 border-amber-400/50 text-amber-200 font-semibold',
+                    goal: 'bg-rose-500/20 border-rose-400/50 text-rose-200 font-semibold',
+                    blocker: 'bg-purple-500/20 border-purple-400/50 text-purple-200 font-semibold'
+                };
+                pill.className = `qtype-pill px-2.5 py-1 rounded-xl text-[11px] border transition flex items-center gap-1.5 ${activeStyles[state.quickType]}`;
+                haptic('selection');
+            });
+        });
+
+        document.getElementById('brain-dump-form').addEventListener('submit', e => {
+            e.preventDefault();
+            const input = document.getElementById('brain-dump-input');
+            const title = input.value.trim();
+            if (!title) return;
+
+            // Размещаем новую карточку точно в центре текущего видимого экрана с небольшим разбросом
+            const jitterX = Math.round(Math.random() * 54 - 27);
+            const jitterY = Math.round(Math.random() * 54 - 27);
+            const spawnX = Math.max(60, Math.min(2700, (window.innerWidth / 2 - state.pan.x) / state.zoom - 118 + jitterX));
+            const spawnY = Math.max(60, Math.min(2800, ((window.innerHeight - 80) / 2 - state.pan.y) / state.zoom - 52 + jitterY));
+
+            const newNode = {
+                id: 'n-' + Date.now(),
+                type: state.quickType,
+                title,
+                note: '',
+                completed: false,
+                x: spawnX,
+                y: spawnY
+            };
+
+            state.nodes.push(newNode);
+            input.value = '';
+            saveState();
+            renderNodes();
+            renderThreads();
+            if (state.activeView === 'list') renderListView();
+            haptic('medium');
+            showToast('Добавлено на карту');
+        });
+
+        /**
+         * Переключение статуса выполнения карточки
+         */
+        function toggleNodeComplete(nodeId) {
+            const node = state.nodes.find(n => n.id === nodeId);
+            if (!node) return;
+            node.completed = !node.completed;
+            saveState();
+            renderNodes();
+            if (state.activeView === 'list') renderListView();
+            haptic(node.completed ? 'success' : 'light');
+            if (node.completed) showToast('Задача выполнена ✓', 'success');
+        }
+
+        /**
+         * Модальное окно детального редактирования карточки
+         */
+        const editModal = document.getElementById('edit-modal');
+        const editForm = document.getElementById('edit-node-form');
+
+        function openEditModal(nodeId) {
+            const node = state.nodes.find(n => n.id === nodeId);
+            if (!node) return;
+            document.getElementById('edit-node-id').value = node.id;
+            document.getElementById('edit-title').value = node.title;
+            document.getElementById('edit-note').value = node.note || '';
+            document.getElementById('edit-completed').checked = !!node.completed;
+            const radio = editForm.querySelector(`input[name="editType"][value="${node.type}"]`);
+            if (radio) radio.checked = true;
+
+            editModal.classList.remove('hidden');
+            editModal.classList.add('flex');
+        }
+
+        function closeEditModal() {
+            editModal.classList.add('hidden');
+            editModal.classList.remove('flex');
+        }
+
+        document.getElementById('btn-close-edit').addEventListener('click', closeEditModal);
+
+        editForm.addEventListener('submit', e => {
+            e.preventDefault();
+            const id = document.getElementById('edit-node-id').value;
+            const node = state.nodes.find(n => n.id === id);
+            if (!node) return;
+
+            node.type = editForm.querySelector('input[name="editType"]:checked')?.value || node.type;
+            node.title = document.getElementById('edit-title').value.trim() || node.title;
+            node.note = document.getElementById('edit-note').value.trim();
+            node.completed = document.getElementById('edit-completed').checked;
+
+            saveState();
+            renderNodes();
+            renderThreads();
+            if (state.activeView === 'list') renderListView();
+            closeEditModal();
+            haptic('success');
+        });
+
+        document.getElementById('btn-delete-node').addEventListener('click', () => {
+            const id = document.getElementById('edit-node-id').value;
+            state.nodes = state.nodes.filter(n => n.id !== id);
+            state.edges = state.edges.filter(e => e.from !== id && e.to !== id);
+            if (state.selectedNodeId === id) state.selectedNodeId = null;
+            saveState();
+            renderNodes();
+            renderThreads();
+            if (state.activeView === 'list') renderListView();
+            closeEditModal();
+            haptic('warning');
+            showToast('Карточка удалена');
+        });
+
+        /**
+         * РЕЖИМ 2: Структурированный Фокус-список
+         */
+        function updateTaskStats() {
+            const tasks = state.nodes.filter(n => n.type === 'task' || n.completed);
+            const doneCount = tasks.filter(n => n.completed).length;
+            const totalCount = tasks.length;
+            document.getElementById('tasks-badge').textContent = `${doneCount}/${totalCount}`;
+
+            const pct = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
+            document.getElementById('progress-percent').textContent = `${pct}%`;
+            document.getElementById('progress-bar-fill').style.width = `${pct}%`;
+        }
+
+        function renderListView() {
+            const container = document.getElementById('list-groups-container');
+            container.innerHTML = '';
+
+            const filtered = state.nodes.filter(n => {
+                if (state.listFilter === 'active') return !n.completed;
+                if (state.listFilter === 'done') return n.completed;
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                container.innerHTML = `
+                    <div class="glass-panel rounded-2xl p-6 text-center text-xs text-slate-400">
+                        Здесь пока пусто. Выгрузи первую мысль через строку снизу.
+                    </div>
+                `;
+                return;
+            }
+
+            const order = ['goal', 'blocker', 'task', 'idea'];
+            order.forEach(typeKey => {
+                const items = filtered.filter(n => n.type === typeKey);
+                if (items.length === 0) return;
+
+                const meta = NODE_META[typeKey];
+                const groupEl = document.createElement('div');
+                groupEl.className = 'space-y-2';
+                groupEl.innerHTML = `
+                    <div class="flex items-center gap-2 px-1">
+                        <span class="w-2 h-2 rounded-full ${meta.dotBg}"></span>
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300">${meta.label} (${items.length})</h3>
+                    </div>
+                `;
+
+                items.forEach(node => {
+                    const row = document.createElement('div');
+                    row.className = `glass-panel rounded-2xl p-3 flex items-start gap-3 transition ${node.completed ? 'opacity-65' : ''}`;
+                    row.style.borderLeft = `3px solid ${node.completed ? '#10b981' : meta.color}`;
+
+                    row.innerHTML = `
+                        <button type="button" class="list-check-btn mt-0.5 w-5 h-5 rounded-lg border flex items-center justify-center shrink-0 transition ${
+                            node.completed
+                                ? 'bg-emerald-500 border-emerald-400 text-slate-950'
+                                : 'border-slate-600 hover:border-sky-400 bg-slate-900 text-transparent'
+                        }">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path>
+                            </svg>
+                        </button>
+                        <div class="flex-1 min-w-0 cursor-pointer list-edit-area">
+                            <div class="text-sm font-semibold ${node.completed ? 'line-through text-slate-400' : 'text-white'} break-words">${escapeHtml(node.title)}</div>
+                            ${node.note ? `<p class="text-xs text-slate-400 mt-1 break-words">${escapeHtml(node.note)}</p>` : ''}
+                        </div>
+                        <button type="button" class="list-locate-btn px-2 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-[11px] font-medium text-slate-300 shrink-0 transition" title="Показать на карте">
+                            На карте
+                        </button>
+                    `;
+
+                    row.querySelector('.list-check-btn').addEventListener('click', () => toggleNodeComplete(node.id));
+                    row.querySelector('.list-edit-area').addEventListener('click', () => openEditModal(node.id));
+                    row.querySelector('.list-locate-btn').addEventListener('click', () => {
+                        switchView('canvas');
+                        state.selectedNodeId = node.id;
+                        state.pan.x = window.innerWidth / 2 - (node.x + 118) * state.zoom;
+                        state.pan.y = (window.innerHeight - 60) / 2 - (node.y + 52) * state.zoom;
+                        applyTransform();
+                        renderNodes();
+                        renderThreads();
+                        haptic('selection');
+                    });
+
+                    groupEl.appendChild(row);
+                });
+
+                container.appendChild(groupEl);
+            });
+        }
+
+        // Переключение вкладок Карта / Список
+        function switchView(target) {
+            state.activeView = target;
+            const tabCanvas = document.getElementById('tab-canvas');
+            const tabList = document.getElementById('tab-list');
+
+            if (target === 'canvas') {
+                viewCanvas.classList.remove('hidden');
+                viewList.classList.add('hidden');
+                tabCanvas.className = 'px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 bg-slate-800 text-white shadow';
+                tabList.className = 'px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 text-slate-400 hover:text-slate-200';
+            } else {
+                viewCanvas.classList.add('hidden');
+                viewList.classList.remove('hidden');
+                tabList.className = 'px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 bg-slate-800 text-white shadow';
+                tabCanvas.className = 'px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 text-slate-400 hover:text-slate-200';
+                renderListView();
+            }
+            haptic('selection');
+        }
+
+        document.getElementById('tab-canvas').addEventListener('click', () => switchView('canvas'));
+        document.getElementById('tab-list').addEventListener('click', () => switchView('list'));
+
+        document.querySelectorAll('.list-filter-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                state.listFilter = btn.dataset.filter;
+                document.querySelectorAll('.list-filter-btn').forEach(b => {
+                    b.className = 'list-filter-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition';
+                });
+                btn.className = 'list-filter-btn px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-800 text-white transition';
+                renderListView();
+                haptic('selection');
+            });
+        });
+
+        /**
+         * Мини-карта для быстрой ориентации на холсте
+         */
+        function drawMinimap() {
+            if (!minimapCanvas) return;
+            const ctx = minimapCanvas.getContext('2d');
+            const w = minimapCanvas.width;
+            const h = minimapCanvas.height;
+            const scale = w / 3000;
+
+            ctx.clearRect(0, 0, w, h);
+
+            // Линии связей
+            ctx.strokeStyle = 'rgba(255, 59, 92, 0.45)';
+            ctx.lineWidth = 1;
+            state.edges.forEach(e => {
+                const a = state.nodes.find(n => n.id === e.from);
+                const b = state.nodes.find(n => n.id === e.to);
+                if (!a || !b) return;
+                ctx.beginPath();
+                ctx.moveTo((a.x + 118) * scale, (a.y + 52) * scale);
+                ctx.lineTo((b.x + 118) * scale, (b.y + 52) * scale);
+                ctx.stroke();
+            });
+
+            // Точки узлов
+            state.nodes.forEach(n => {
+                const meta = NODE_META[n.type] || NODE_META.task;
+                ctx.fillStyle = n.completed ? '#10b981' : meta.color;
+                ctx.fillRect(n.x * scale, n.y * scale, Math.max(4, 236 * scale), Math.max(3, 104 * scale));
+            });
+
+            // Рамка текущего окна обзора
+            const viewX = (-state.pan.x / state.zoom) * scale;
+            const viewY = (-state.pan.y / state.zoom) * scale;
+            const viewW = (window.innerWidth / state.zoom) * scale;
+            const viewH = (window.innerHeight / state.zoom) * scale;
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(viewX, viewY, viewW, viewH);
+        }
+
+        /**
+         * Кнопки управления режимами и навигацией
+         */
+        document.getElementById('btn-link-mode').addEventListener('click', () => {
+            setLinkMode(!state.linkMode);
+            haptic('selection');
+        });
+
+        document.getElementById('btn-chain-focus').addEventListener('click', () => {
+            state.chainFocusMode = !state.chainFocusMode;
+            const btn = document.getElementById('btn-chain-focus');
+            if (state.chainFocusMode) {
+                btn.classList.add('border-amber-400/60', 'text-amber-200', 'bg-amber-500/15');
+                showToast(state.selectedNodeId ? 'Показана только связанная цепочка' : 'Нажми на любую карточку, чтобы выделить её цепь');
+            } else {
+                btn.classList.remove('border-amber-400/60', 'text-amber-200', 'bg-amber-500/15');
+                showToast('Показаны все карточки');
+            }
+            renderNodes();
+            renderThreads();
+            haptic('selection');
+        });
+
+        document.getElementById('btn-zoom-in').addEventListener('click', () => { changeZoom(0.15); haptic('light'); });
+        document.getElementById('btn-zoom-out').addEventListener('click', () => { changeZoom(-0.15); haptic('light'); });
+        document.getElementById('btn-recenter').addEventListener('click', () => {
+            centerOnNodes(true);
+            haptic('light');
+            showToast('Камера на карточках');
+        });
+
+        /**
+         * Меню управления доской и окно подтверждения
+         */
+        const menuModal = document.getElementById('menu-modal');
+        const confirmModal = document.getElementById('confirm-modal');
+        let confirmAction = null;
+
+        function openConfirm(title, desc, onOk) {
+            document.getElementById('confirm-title').textContent = title;
+            document.getElementById('confirm-desc').textContent = desc;
+            confirmAction = onOk;
+            confirmModal.classList.remove('hidden');
+            confirmModal.classList.add('flex');
+        }
+
+        document.getElementById('btn-confirm-cancel').addEventListener('click', () => {
+            confirmModal.classList.add('hidden');
+            confirmModal.classList.remove('flex');
+        });
+
+        document.getElementById('btn-confirm-ok').addEventListener('click', () => {
+            if (confirmAction) confirmAction();
+            confirmModal.classList.add('hidden');
+            confirmModal.classList.remove('flex');
+        });
+
+        document.getElementById('btn-menu-sheet').addEventListener('click', () => {
+            menuModal.classList.remove('hidden');
+            menuModal.classList.add('flex');
+            haptic('light');
+        });
+
+        document.getElementById('btn-close-menu').addEventListener('click', () => {
+            menuModal.classList.add('hidden');
+            menuModal.classList.remove('flex');
+        });
+
+        // Автоматическая раскладка карточек по уровням (Цель -> Блокеры/Задачи -> Идеи)
+        document.getElementById('btn-auto-layout').addEventListener('click', () => {
+            menuModal.classList.add('hidden');
+            menuModal.classList.remove('flex');
+
+            const tiers = ['goal', 'blocker', 'task', 'idea'];
+            let currentY = 1120;
+            tiers.forEach(typeKey => {
+                const group = state.nodes.filter(n => n.type === typeKey);
+                if (group.length === 0) return;
+                const totalW = group.length * 260 - 24;
+                let startX = 1500 - totalW / 2;
+                group.forEach((n, idx) => {
+                    n.x = startX + idx * 260;
+                    n.y = currentY;
+                });
+                currentY += 175;
+            });
+
+            saveState();
+            renderNodes();
+            renderThreads();
+            centerOnNodes(true);
+            haptic('success');
+            showToast('Карточки аккуратно выстроены');
+        });
+
+        document.getElementById('btn-load-template').addEventListener('click', () => {
+            menuModal.classList.add('hidden');
+            menuModal.classList.remove('flex');
+            openConfirm('Загрузить пример?', 'Текущая карта будет заменена на стартовый шаблон распутывания проекта.', () => {
+                const tpl = createStarterTemplate();
+                state.nodes = tpl.nodes;
+                state.edges = tpl.edges;
+                state.selectedNodeId = null;
+                saveState();
+                renderNodes();
+                renderThreads();
+                if (state.activeView === 'list') renderListView();
+                centerOnNodes(true);
+                haptic('success');
+                showToast('Пример загружен');
+            });
+        });
+
+        document.getElementById('btn-clear-all').addEventListener('click', () => {
+            menuModal.classList.add('hidden');
+            menuModal.classList.remove('flex');
+            openConfirm('Очистить карту?', 'Все карточки и связи будут удалены.', () => {
+                state.nodes = [];
+                state.edges = [];
+                state.selectedNodeId = null;
+                saveState();
+                renderNodes();
+                renderThreads();
+                if (state.activeView === 'list') renderListView();
+                centerOnNodes(true);
+                haptic('warning');
+                showToast('Чистый лист готов');
+            });
+        });
+
+        function escapeHtml(text) {
+            if (!text) return '';
+            return text
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        // Запуск приложения
+        window.addEventListener('DOMContentLoaded', () => {
+            loadState();
+            applyTransform();
+            renderNodes();
+            renderThreads();
+            updateTaskStats();
+            setupCanvasPanning();
+        });
+    </script>
+</body>
+</html>
